@@ -1,0 +1,8 @@
+{
+  "name": "CampusTrade",
+  "description": "Student-to-student university marketplace to buy, sell, exchange, rent, and give away campus items safely.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
