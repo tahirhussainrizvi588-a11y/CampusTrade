@@ -13,40 +13,44 @@ CampusTrade lets university students buy, sell, rent, exchange, and give away te
 2. Choose an organization, project name (e.g., `campustrade`), database password, and region.
 3. Wait for the database to finish provisioning.
 
-## 2. Run `supabase/schema.sql`
+## 2. Run `supabase/campustrade_complete_setup.sql`
 
 1. Open your Supabase project dashboard and go to **SQL Editor**.
-2. Copy the entire contents of `supabase/schema.sql` from this repository.
+2. Copy the entire contents of `supabase/campustrade_complete_setup.sql` from this repository (or download it from `/downloads/campustrade_complete_setup.sql` on your running app).
 3. Paste it into a new query and click **Run**.
-4. The script is idempotent and sets up:
-   - All 13 tables (`universities`, `profiles`, `categories`, `products`, `product_images`, `wishlist`, `purchase_requests`, `conversations`, `messages`, `reviews`, `reports`, `notifications`, `admin_activity_logs`)
-   - Indexes, CHECK constraints, and triggers (including automatic profile creation on signup and rating recalculation)
-   - Strict Row Level Security (RLS) policies on every table
+4. The consolidated script is idempotent and sets up:
+   - All 13 tables (`universities`, `profiles`, `categories`, `products`, `product_images`, `wishlist`, `purchase_requests`, `conversations`, `messages`, `reviews`, `reports`, `notifications`, `admin_activity_logs`) with safe column upgrade guards
+   - Indexes, CHECK constraints, and triggers (automatic profile creation, email sync, message content immutability, view counter, and rating recalculation)
+   - Strict Row Level Security (RLS) policies and explicit grants on every table
    - Storage buckets (`product-images` and `avatars`) with 5 MB & JPEG/PNG/WebP policies
    - Realtime publication on `messages`, `conversations`, `notifications`, and `purchase_requests`
-   - Seed data for 8 categories and 12 Pakistani universities
+   - Seed data for 8 categories and 12 Pakistani universities (and backfills any existing `auth.users` rows missing a profile)
 
 ## 3. Configure Environment Variables
 
-1. In Supabase, go to **Project Settings → API**.
-2. Copy the **Project URL** and the **anon public** key (never use or expose the `service_role` key in the frontend).
-3. Create a `.env` file in the project root (do not commit `.env`; `.gitignore` already excludes `.env*`):
+1. In Supabase, go to **Project Settings → API Keys** (or **API**).
+2. Copy the **Project URL** and the **Publishable key** (legacy `anon public` key is also supported; never use or expose the `service_role` or secret key in the frontend).
+3. For local development, create a `.env` file in the project root (never commit `.env`; `.gitignore` already excludes `.env*`). For Google AI Studio deployment, add these in the AI Studio **Secrets / Environment Variables** panel before sharing or deploying:
 
 ```env
 VITE_SUPABASE_URL="https://YOUR_PROJECT_ID.supabase.co"
-VITE_SUPABASE_ANON_KEY="YOUR_SUPABASE_ANON_KEY"
+VITE_SUPABASE_PUBLISHABLE_KEY="YOUR_SUPABASE_PUBLISHABLE_KEY"
 ```
 
 ## 4. Enable Email Auth & Set Redirect URLs
 
 1. In Supabase, go to **Authentication → Providers → Email** and ensure **Email** is enabled (enable **Confirm email** for production).
 2. Go to **Authentication → URL Configuration**:
-   - Set **Site URL** to the exact origin where students open the app (for example, your deployed/preview URL or `http://localhost:3000` when running locally). Leaving Site URL as `http://localhost:3000` while using a hosted URL causes `ERR_CONNECTION_REFUSED` if Supabase falls back to Site URL.
-   - Under **Redirect URLs**, add your callback route and wildcard for every active origin:
-     - `https://YOUR_APP_ORIGIN/auth/callback`
-     - `https://YOUR_APP_ORIGIN/**`
-     - `http://localhost:3000/auth/callback` (if testing locally)
-     - `http://localhost:3000/**` (if testing locally)
+   - **Site URL**: `https://rizvicampustrade.ai.studio`
+   - **Redirect URLs** (add each as a separate entry):
+     - `https://rizvicampustrade.ai.studio/auth/callback`
+     - `https://rizvicampustrade.ai.studio/reset-password`
+     - `https://rizvicampustrade.ai.studio/**`
+     - `http://localhost:3000/auth/callback`
+     - `http://localhost:3000/reset-password`
+     - `http://localhost:3000/**`
+
+> Note: CampusTrade uses PKCE (`flowType: 'pkce'`) with persistent browser `localStorage` and a single `/auth/callback` handler. Always open verification and password reset links in the same browser profile on `https://rizvicampustrade.ai.studio` where the request was made.
 
 ## 5. Create Your First Admin User
 
@@ -75,6 +79,9 @@ The app runs on `http://localhost:3000`.
 
 ```bash
 npm run build
+npm run start
 ```
 
-Deploy the generated `dist/` folder to Vercel, Netlify, or Cloudflare Pages. Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in your hosting provider's environment variables, and ensure SPA fallback routing redirects unknown paths to `index.html`.
+- **Cloud Run / Node.js hosting (including AI Studio Share/Deploy)**: Runs `server.ts` (`node server.ts`), which serves `dist/` and falls back to `dist/index.html` for all client-side routes (`/auth/callback`, `/reset-password`, `/login`, `/register`, etc.).
+- **Static hosting (Vercel, Netlify, Cloudflare Pages)**: Deploy `dist/` with SPA fallback rewrites routing unknown paths to `/index.html`.
+- Configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in your hosting environment variables.

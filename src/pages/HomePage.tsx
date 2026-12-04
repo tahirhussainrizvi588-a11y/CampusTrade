@@ -9,7 +9,11 @@ import { FallbackImage } from '@/src/components/ui/FallbackImage';
 import { ProductGridSkeleton } from '@/src/components/ui/LoadingSkeleton';
 import { useAuth } from '@/src/context/AuthContext';
 import { useDocumentTitle } from '@/src/hooks/useDocumentTitle';
-import { fetchCategories, fetchHomepageCollections } from '@/src/services/catalogService';
+import {
+  fetchCategories,
+  fetchHomepageCollections,
+  fetchUniversityProducts,
+} from '@/src/services/catalogService';
 import type { Category, ProductWithDetails } from '@/src/types/database';
 import { getFriendlyErrorMessage } from '@/src/utils/errors';
 
@@ -55,6 +59,28 @@ export default function HomePage() {
 
   useEffect(() => {
     loadHomepage();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const uniId = profile?.university_id;
+    if (!uniId) {
+      setCollections((prev) => (prev.fromMyUniversity.length > 0 ? { ...prev, fromMyUniversity: [] } : prev));
+      return;
+    }
+    let active = true;
+    fetchUniversityProducts(uniId)
+      .then((items) => {
+        if (active) {
+          setCollections((prev) => ({ ...prev, fromMyUniversity: items }));
+        }
+      })
+      .catch(() => {
+        // Non-blocking university feed refresh
+      });
+    return () => {
+      active = false;
+    };
   }, [profile?.university_id]);
 
   const activeProducts =

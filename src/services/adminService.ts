@@ -58,6 +58,15 @@ export async function fetchAdminStats(): Promise<AdminStats> {
       .in('status', ['open', 'reviewing']),
   ]);
 
+  const firstError =
+    studentsRes.error ||
+    productsRes.error ||
+    activeRes.error ||
+    pendingVerifRes.error ||
+    reportedProductsRes.error ||
+    reportedUsersRes.error;
+  if (firstError) throw firstError;
+
   return {
     totalStudents: studentsRes.count ?? 0,
     totalProducts: productsRes.count ?? 0,

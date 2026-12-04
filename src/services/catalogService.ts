@@ -185,6 +185,22 @@ export async function fetchHomepageCollections(userUniversityId?: string | null)
   };
 }
 
+export async function fetchUniversityProducts(
+  universityId: string,
+  limit = 6
+): Promise<ProductWithDetails[]> {
+  if (!isSupabaseConfigured || !universityId) return [];
+  const { data, error } = await supabase
+    .from('products')
+    .select(PRODUCT_SELECT)
+    .eq('status', 'available')
+    .eq('university_id', universityId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return ((data ?? []) as ProductWithDetails[]).map(normalizeProduct);
+}
+
 export async function fetchSearchSuggestions(term: string): Promise<ProductWithDetails[]> {
   if (!isSupabaseConfigured) return [];
   const clean = term.trim().replace(/[%_]/g, '');

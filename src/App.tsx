@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import React, { lazy, Suspense } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { ProtectedRoute } from '@/src/components/auth/ProtectedRoute';
+import { ErrorBoundary } from '@/src/components/common/ErrorBoundary';
 import { AuthProvider } from '@/src/context/AuthContext';
 import { NotificationProvider } from '@/src/context/NotificationContext';
 import { ToastProvider } from '@/src/context/ToastContext';
@@ -8,7 +9,10 @@ import { WishlistProvider } from '@/src/context/WishlistContext';
 import { AdminLayout } from '@/src/layouts/AdminLayout';
 import { DashboardLayout } from '@/src/layouts/DashboardLayout';
 import { MainLayout } from '@/src/layouts/MainLayout';
-import { hasSupabaseCallbackParams } from '@/src/utils/authRedirect';
+import {
+  buildAuthCallbackRedirectTarget,
+  hasSupabaseCallbackParams,
+} from '@/src/utils/authRedirect';
 
 const HomePage = lazy(() => import('@/src/pages/HomePage'));
 const BrowsePage = lazy(() => import('@/src/pages/BrowsePage'));
@@ -49,23 +53,26 @@ function RouteLoader() {
 }
 
 /**
- * Ensures Supabase auth callback tokens or error parameters (e.g. otp_expired)
- * landing on / or /login via Site URL fallback are routed to /auth/callback.
+ * Synchronously intercepts Supabase callback query/hash params arriving on
+ * fallback routes (such as / or /reset-password) and redirects cleanly to
+ * /auth/callback without mounting intermediate pages or running extra queries.
  */
-function AuthCallbackRedirector() {
+function AuthCallbackGuard({ children }: { children: React.ReactNode }) {
   const location = useLocation();
-  const navigate = useNavigate();
 
-  useEffect(() => {
-    if (
-      location.pathname !== '/auth/callback' &&
-      hasSupabaseCallbackParams(location.search, location.hash)
-    ) {
-      navigate(`/auth/callback${location.search}${location.hash}`, { replace: true });
-    }
-  }, [location.pathname, location.search, location.hash, navigate]);
+  if (
+    location.pathname !== '/auth/callback' &&
+    hasSupabaseCallbackParams(location.search, location.hash)
+  ) {
+    return (
+      <Navigate
+        to={buildAuthCallbackRedirectTarget(location.pathname, location.search, location.hash)}
+        replace
+      />
+    );
+  }
 
-  return null;
+  return <>{children}</>;
 }
 
 export default function App() {
@@ -75,65 +82,69 @@ export default function App() {
         <AuthProvider>
           <NotificationProvider>
             <WishlistProvider>
-              <AuthCallbackRedirector />
-              <Suspense fallback={<RouteLoader />}>
-                <Routes>
-                  <Route element={<MainLayout />}>
-                    <Route path="/" element={<HomePage />} />
-                    <Route path="/browse" element={<BrowsePage />} />
-                    <Route path="/products/:id" element={<ProductDetailPage />} />
-                    <Route path="/profile/:id" element={<PublicProfilePage />} />
+              <ErrorBoundary>
+                <AuthCallbackGuard>
+                  <Suspense fallback={<RouteLoader />}>
+                    <Routes>
+                      <Route element={<MainLayout />}>
+                        <Route path="/" element={<HomePage />} />
+                        <Route path="/browse" element={<BrowsePage />} />
+                        <Route path="/products/:id" element={<ProductDetailPage />} />
+                        <Route path="/profile/:id" element={<PublicProfilePage />} />
 
-                    <Route path="/login" element={<LoginPage />} />
-                    <Route path="/signup" element={<SignUpPage />} />
-                    <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                    <Route path="/reset-password" element={<ResetPasswordPage />} />
-                    <Route path="/verify-email" element={<VerifyEmailPage />} />
-                    <Route path="/auth/callback" element={<AuthCallbackPage />} />
+                        <Route path="/login" element={<LoginPage />} />
+                        <Route path="/signup" element={<SignUpPage />} />
+                        <Route path="/register" element={<SignUpPage />} />
+                        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                        <Route path="/reset-password" element={<ResetPasswordPage />} />
+                        <Route path="/verify-email" element={<VerifyEmailPage />} />
+                        <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
-                    {/* Protected Student Dashboard */}
-                    <Route
-                      path="/dashboard"
-                      element={
-                        <ProtectedRoute>
-                          <DashboardLayout />
-                        </ProtectedRoute>
-                      }
-                    >
-                      <Route index element={<DashboardOverviewPage />} />
-                      <Route path="listings" element={<MyListingsPage />} />
-                      <Route path="listings/new" element={<ProductFormPage />} />
-                      <Route path="listings/:id/edit" element={<ProductFormPage />} />
-                      <Route path="wishlist" element={<WishlistPage />} />
-                      <Route path="requests" element={<PurchaseRequestsPage />} />
-                      <Route path="messages" element={<MessagesPage />} />
-                      <Route path="notifications" element={<NotificationsPage />} />
-                      <Route path="profile" element={<ProfileSettingsPage />} />
-                    </Route>
+                        {/* Protected Student Dashboard */}
+                        <Route
+                          path="/dashboard"
+                          element={
+                            <ProtectedRoute>
+                              <DashboardLayout />
+                            </ProtectedRoute>
+                          }
+                        >
+                          <Route index element={<DashboardOverviewPage />} />
+                          <Route path="listings" element={<MyListingsPage />} />
+                          <Route path="listings/new" element={<ProductFormPage />} />
+                          <Route path="listings/:id/edit" element={<ProductFormPage />} />
+                          <Route path="wishlist" element={<WishlistPage />} />
+                          <Route path="requests" element={<PurchaseRequestsPage />} />
+                          <Route path="messages" element={<MessagesPage />} />
+                          <Route path="notifications" element={<NotificationsPage />} />
+                          <Route path="profile" element={<ProfileSettingsPage />} />
+                        </Route>
 
-                    {/* Protected Admin Console */}
-                    <Route
-                      path="/admin"
-                      element={
-                        <ProtectedRoute requireAdmin>
-                          <AdminLayout />
-                        </ProtectedRoute>
-                      }
-                    >
-                      <Route index element={<AdminOverviewPage />} />
-                      <Route path="users" element={<AdminUsersPage />} />
-                      <Route path="listings" element={<AdminListingsPage />} />
-                      <Route path="reports" element={<AdminReportsPage />} />
-                      <Route path="universities" element={<AdminUniversitiesPage />} />
-                      <Route path="categories" element={<AdminCategoriesPage />} />
-                      <Route path="logs" element={<AdminLogsPage />} />
-                    </Route>
+                        {/* Protected Admin Console */}
+                        <Route
+                          path="/admin"
+                          element={
+                            <ProtectedRoute requireAdmin>
+                              <AdminLayout />
+                            </ProtectedRoute>
+                          }
+                        >
+                          <Route index element={<AdminOverviewPage />} />
+                          <Route path="users" element={<AdminUsersPage />} />
+                          <Route path="listings" element={<AdminListingsPage />} />
+                          <Route path="reports" element={<AdminReportsPage />} />
+                          <Route path="universities" element={<AdminUniversitiesPage />} />
+                          <Route path="categories" element={<AdminCategoriesPage />} />
+                          <Route path="logs" element={<AdminLogsPage />} />
+                        </Route>
 
-                    <Route path="/home" element={<Navigate to="/" replace />} />
-                    <Route path="*" element={<NotFoundPage />} />
-                  </Route>
-                </Routes>
-              </Suspense>
+                        <Route path="/home" element={<Navigate to="/" replace />} />
+                        <Route path="*" element={<NotFoundPage />} />
+                      </Route>
+                    </Routes>
+                  </Suspense>
+                </AuthCallbackGuard>
+              </ErrorBoundary>
             </WishlistProvider>
           </NotificationProvider>
         </AuthProvider>

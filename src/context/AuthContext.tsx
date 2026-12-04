@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '@/src/lib/supabase';
 import { fetchProfileById, signOutUser } from '@/src/services/authService';
@@ -12,26 +12,51 @@ interface AuthContextValue {
   isAdmin: boolean;
   isVerified: boolean;
   isSuspended: boolean;
+  isPasswordRecovery: boolean;
+  clearPasswordRecovery: () => void;
   refreshProfile: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
+const AUTH_INIT_TIMEOUT_MS = 6000;
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
 
-  const loadProfile = useCallback(async (uid: string | undefined) => {
+  const inFlightProfileRef = useRef<{ uid: string; promise: Promise<Profile | null> } | null>(null);
+
+  const loadProfile = useCallback(async (uid: string | undefined, force = false) => {
     if (!uid || !isSupabaseConfigured) {
       setProfile(null);
       return;
     }
+
     try {
-      const prof = await fetchProfileById(uid);
-      setProfile(prof);
+      let profilePromise: Promise<Profile | null>;
+      if (!force && inFlightProfileRef.current?.uid === uid) {
+        profilePromise = inFlightProfileRef.current.promise;
+      } else {
+        profilePromise = fetchProfileById(uid).finally(() => {
+          if (inFlightProfileRef.current?.uid === uid) {
+            inFlightProfileRef.current = null;
+          }
+        });
+        inFlightProfileRef.current = { uid, promise: profilePromise };
+      }
+
+      const prof = await Promise.race<Profile | null>([
+        profilePromise,
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 5000)),
+      ]);
+      if (prof !== null) {
+        setProfile(prof);
+      }
     } catch {
       setProfile(null);
     }
@@ -39,9 +64,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     if (user?.id) {
-      await loadProfile(user.id);
+      await loadProfile(user.id, true);
     }
   }, [user?.id, loadProfile]);
+
+  const clearPasswordRecovery = useCallback(() => {
+    setIsPasswordRecovery(false);
+  }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -50,33 +79,73 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     let mounted = true;
+    let initialResolved = false;
 
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (!mounted) return;
-      setSession(data.session);
-      setUser(data.session?.user ?? null);
-      await loadProfile(data.session?.user?.id);
+    const finishLoading = () => {
+      initialResolved = true;
       if (mounted) setLoading(false);
-    });
+    };
+
+    const timeoutId = window.setTimeout(() => {
+      if (!initialResolved) {
+        finishLoading();
+      }
+    }, AUTH_INIT_TIMEOUT_MS);
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!mounted) return;
+
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      } else if (event === 'SIGNED_OUT') {
+        setIsPasswordRecovery(false);
+      }
+
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
+
       if (nextSession?.user?.id) {
-        loadProfile(nextSession.user.id).finally(() => {
-          if (mounted) setLoading(false);
-        });
+        loadProfile(nextSession.user.id)
+          .catch(() => undefined)
+          .finally(() => {
+            window.clearTimeout(timeoutId);
+            finishLoading();
+          });
       } else {
         setProfile(null);
-        setLoading(false);
+        window.clearTimeout(timeoutId);
+        finishLoading();
       }
     });
 
+    supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (!mounted || initialResolved) return;
+        setSession(data.session);
+        setUser(data.session?.user ?? null);
+        if (!data.session?.user?.id) {
+          setProfile(null);
+          return;
+        }
+        await loadProfile(data.session.user.id);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setSession(null);
+        setUser(null);
+        setProfile(null);
+      })
+      .finally(() => {
+        window.clearTimeout(timeoutId);
+        finishLoading();
+      });
+
     return () => {
       mounted = false;
+      window.clearTimeout(timeoutId);
       subscription.unsubscribe();
     };
   }, [loadProfile]);
@@ -85,6 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (isSupabaseConfigured) {
       await signOutUser();
     }
+    setIsPasswordRecovery(false);
     setSession(null);
     setUser(null);
     setProfile(null);
@@ -104,6 +174,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAdmin,
         isVerified,
         isSuspended,
+        isPasswordRecovery,
+        clearPasswordRecovery,
         refreshProfile,
         signOut,
       }}

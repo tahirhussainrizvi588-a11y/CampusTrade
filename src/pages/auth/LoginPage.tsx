@@ -11,9 +11,19 @@ import { safeInternalPath } from '@/src/utils/format';
 interface LoginLocationState {
   from?: string;
   verified?: boolean;
+  passwordReset?: boolean;
   email?: string;
   verifiedMessage?: string;
 }
+
+const AUTH_ROUTES = new Set([
+  '/login',
+  '/signup',
+  '/forgot-password',
+  '/reset-password',
+  '/verify-email',
+  '/auth/callback',
+]);
 
 export default function LoginPage() {
   useDocumentTitle('Sign In');
@@ -26,6 +36,9 @@ export default function LoginPage() {
   const isVerifiedBanner = Boolean(
     locationState?.verified || searchParams.get('verified') === '1'
   );
+  const isPasswordResetBanner = Boolean(
+    locationState?.passwordReset || searchParams.get('reset') === '1'
+  );
   const verifiedMessage =
     locationState?.verifiedMessage ??
     'Your email has been verified. Please sign in to continue.';
@@ -36,10 +49,14 @@ export default function LoginPage() {
   const [needsEmailConfirm, setNeedsEmailConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const redirectTo = safeInternalPath(locationState?.from, '/dashboard');
+  const rawFrom = safeInternalPath(locationState?.from, '/dashboard');
+  const fromPathOnly = rawFrom.split('?')[0];
+  const redirectTo = AUTH_ROUTES.has(fromPathOnly) ? '/dashboard' : rawFrom;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+
     const parsed = loginSchema.safeParse({ email, password });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Please check your credentials');
@@ -78,6 +95,16 @@ export default function LoginPage() {
           >
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
             <span>{verifiedMessage}</span>
+          </div>
+        )}
+
+        {isPasswordResetBanner && (
+          <div
+            role="status"
+            className="mt-5 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-900"
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+            <span>Your password has been updated. Please sign in with your new password.</span>
           </div>
         )}
 
